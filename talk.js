@@ -151,9 +151,40 @@ const SYS = `أنت «كابتن كالي»، مدرب كلستنكس (تمار�
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash']; // 2.x retired for new keys (Google, Dec 2026)
 let modelIdx = 0;
 
+// ---------- free relay (no key needed) ----------
+const RELAY = 'https://script.google.com/macros/s/AKfycbw5OKTPggqQFUkuKUfBrn1jNw23hQ-aJaog7fKZsP_lyqaKLZzQja4kATq4QZJiOG0Y/exec';
+
+function askRelay(text) {
+  return new Promise((resolve, reject) => {
+    const cb = 'caliCb' + Date.now() + Math.floor(Math.random() * 1000);
+    const h = hist.slice(-4).map(m => [m.role === 'model' ? 'a' : 'u', (m.parts[0].text || '').slice(0, 300)]);
+    const params = new URLSearchParams({ cb, q: text.slice(0, 800), h: JSON.stringify(h) });
+    const ctx = appContext(); if (ctx.trim()) params.set('c', ctx.slice(0, 400));
+    const s = document.createElement('script');
+    const to = setTimeout(() => { cleanup(); reject(new Error('الشبكة بطيئة. جرب تاني.')); }, 25000);
+    window[cb] = (o) => {
+      cleanup();
+      if (o && o.reply) resolve(o.reply);
+      else if (o && o.error === 'daily_limit') reject(new Error('الحد اليومي المجاني خلص. جرب بكرة.'));
+      else reject(new Error('مشكلة مؤقتة في الخدمة. جرب تاني.' + (o && o.error ? ' (' + String(o.error).slice(0, 40) + ')' : '')));
+    };
+    function cleanup() { clearTimeout(to); try { delete window[cb]; } catch (e) { window[cb] = undefined; } s.remove(); }
+    s.onerror = () => { cleanup(); reject(new Error('مفيش إنترنت أو الخدمة مش متاحة دلوقتي.')); };
+    s.src = RELAY + '?' + params.toString();
+    document.head.appendChild(s);
+  });
+}
+
 async function askGemini(text) {
   const key = store.get('geminiKey', null);
-  if (!key) { $('#setup').style.display = 'flex'; throw new Error('nokey'); }
+  if (!key) {
+    // default path: free relay, zero setup
+    const reply = await askRelay(text);
+    reply.split(/(?<=[.!؟?\n…])\s*/).map(s => s.trim()).filter(Boolean).forEach(speak);
+    hist.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: reply }] });
+    if (hist.length > 12) hist = hist.slice(-12);
+    return;
+  }
   let lastErr = null;
   for (let i = modelIdx; i < MODELS.length; i++) {
     try { return await askGeminiModel(MODELS[i], key, text, i); }
@@ -285,25 +316,25 @@ async function boot() {
       if (/[\/:*•]/.test(t)) kinds.push('رموز');
       return t.length + ' حرف (' + kinds.join('+') + ') بدايته «' + t.slice(0, 3) + '»';
     };
-    if (/^https?:/i.test(raw)) { status('ده لينك مش مفتاح! افتح اللينك، ومن جواه انسخ المفتاح نفسه (خانة password) [v11]'); return; }
-    if (raw.includes('@') && !/[A-Za-z0-9][A-Za-z0-9_.\-]{29,}/.test(raw)) { status('ده إيميل مش مفتاح! انسخ خانة password من اللينك مش الإيميل [v11]'); return; }
-    if (/^[•*\s]+$/.test(raw)) { status('المنسوخ نقاط مخفية مش المفتاح. في اللينك دوس على أيقونة النسخ جنب خانة الباسورد، متنسخش النجوم [v11]'); return; }
+    if (/^https?:/i.test(raw)) { status('ده لينك مش مفتاح! افتح اللينك، ومن جواه انسخ المفتاح نفسه (خانة password) [v12]'); return; }
+    if (raw.includes('@') && !/[A-Za-z0-9][A-Za-z0-9_.\-]{29,}/.test(raw)) { status('ده إيميل مش مفتاح! انسخ خانة password من اللينك مش الإيميل [v12]'); return; }
+    if (/^[•*\s]+$/.test(raw)) { status('المنسوخ نقاط مخفية مش المفتاح. في اللينك دوس على أيقونة النسخ جنب خانة الباسورد، متنسخش النجوم [v12]'); return; }
     const m = raw.match(/[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/);
-    if (!m) { status('اللي اتلصق: ' + desc(raw) + ' - والمفتاح حوالي ٤٣ حرف بيبدأ بـ AQ. انسخه كامل من لينك المفتاح (خانة password) [v11]'); return; }
+    if (!m) { status('اللي اتلصق: ' + desc(raw) + ' - والمفتاح حوالي ٤٣ حرف بيبدأ بـ AQ. انسخه كامل من لينك المفتاح (خانة password) [v12]'); return; }
     const k = m[0];
     status('بأكد المفتاح...');
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
       if (!r.ok) {
         let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
-        status('Google رفض المفتاح اللي بدايته «' + k.slice(0, 3) + '» وطوله ' + k.length + ' (' + r.status + ')' + (d ? ': ' + d.slice(0, 90) : '') + (k.slice(0, 3) === 'AIz' ? ' - ده مفتاح قديم! الجديد من اللينك بيبدأ بـ AQ' : ' - انسخه تاني كامل من لينك المفتاح') + ' [v11]');
+        status('Google رفض المفتاح اللي بدايته «' + k.slice(0, 3) + '» وطوله ' + k.length + ' (' + r.status + ')' + (d ? ': ' + d.slice(0, 90) : '') + (k.slice(0, 3) === 'AIz' ? ' - ده مفتاح قديم! الجديد من اللينك بيبدأ بـ AQ' : ' - انسخه تاني كامل من لينك المفتاح') + ' [v12]');
         return;
       }
-    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v11]'); return; }
+    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v12]'); return; }
     store.set('geminiKey', k);
     $(inp).value = '';
     $('#setup').style.display = 'none';
-    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v11]');
+    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v12]');
     setTimeout(() => status(''), 4000);
   };
   $('#keySave').onclick = () => saveKey('#keyInp');
@@ -317,7 +348,7 @@ async function boot() {
   pasteBtn('#keyPaste2', '#keyInp2');
   if (location.hash === '#setup') $('#setup').style.display = 'flex';
 
-  if (!store.get('geminiKey', null)) $('#setup').style.display = 'flex';
+  // no key screen by default: the free relay works with zero setup. Advanced: open #setup to use your own key.
 
   // avatar
   head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarMood: 'happy', avatarIdleEyeContact: 0.9, avatarSpeakingEyeContact: 0.9, avatarIdleHeadMove: 0.5 });
