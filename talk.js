@@ -75,6 +75,15 @@ function scheduleWord(word, startMs) {
 function speak(text) {
   if (!text.trim()) return;
   addMsg('c', text);
+  // lively delivery: eyes on the user + an occasional hand gesture
+  const wcount = text.split(/\s+/).filter(Boolean).length;
+  if (head) {
+    try { head.setMood('happy'); head.lookAtCamera(Math.min(9000, 1500 + wcount * 350)); } catch (e) {}
+    if (wcount >= 3 && Math.random() < 0.6) {
+      const g = ['handup', 'side', 'index', 'thumbup'][(Math.random() * 4) | 0];
+      try { head.playGesture(g, 1.8, Math.random() < 0.5, 500); } catch (e) {}
+    }
+  }
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice();
   if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'ar-EG'; }
@@ -210,7 +219,7 @@ async function ask(text) {
   stopSpeaking();
   addMsg('u', text);
   status('الكابتن بيفكر...');
-  if (head) head.setMood('neutral');
+  if (head) head.setMood('happy');
   try {
     await askGemini(text);
     status('');
@@ -281,15 +290,16 @@ async function boot() {
   if (!store.get('geminiKey', null)) $('#setup').style.display = 'flex';
 
   // avatar
-  head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarIdleHeadMove: 0.4 });
+  head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarMood: 'happy', avatarIdleEyeContact: 0.9, avatarIdleHeadMove: 0.5 });
   try {
-    await head.showAvatar({ url: './coach3d.glb', body: 'M', avatarMood: 'neutral' }, (ev) => {
+    await head.showAvatar({ url: './coach3d.glb', body: 'M', avatarMood: 'happy' }, (ev) => {
       if (ev && ev.lengthComputable) {
         const p = Math.round(100 * ev.loaded / ev.total);
         $('#lbar').style.width = p + '%'; $('#lpct').textContent = p + '%';
       }
     });
     $('#loadbar').style.display = 'none';
+    try { head.lookAtCamera(3000); } catch (e) {}
     $('#startov').style.display = 'flex';
     $('#bStart').onclick = () => {
       $('#startov').style.display = 'none';
