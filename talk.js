@@ -55,7 +55,7 @@ function fillVoiceSel() {
 // so we aim a bit above screen center: upright, confident eye contact.
 function lookUser(ms) {
   if (!head) return;
-  try { head.lookAt(window.innerWidth / 2, window.innerHeight * 0.22, ms); } catch (e) {}
+  try { head.lookAt(window.innerWidth / 2, window.innerHeight * 0.12, ms); } catch (e) {}
 }
 // idle drift pulls this model's head down, so keep re-aiming gently.
 setInterval(() => { if (head) lookUser(1800); }, 2200);
@@ -154,6 +154,7 @@ const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash']; // 2.x retired for
 let modelIdx = 0;
 
 // ---------- free relay (no key needed) ----------
+const RELAY_W = 'https://cali-relay.saiedelmasry22.workers.dev/';
 const RELAY = 'https://script.google.com/macros/s/AKfycbw5OKTPggqQFUkuKUfBrn1jNw23hQ-aJaog7fKZsP_lyqaKLZzQja4kATq4QZJiOG0Y/exec';
 
 function relayParams(extra) {
@@ -175,11 +176,12 @@ function relayError(code) {
   return new Error('مشكلة مؤقتة في الخدمة. جرب تاني. [' + c.slice(0, 20) + ']');
 }
 
-async function askRelayFetch(text) {
+async function askRelayFetch(text, base) {
+  base = base || RELAY;
   const ctrl = new AbortController();
   const to = setTimeout(() => ctrl.abort(), 20000);
   let res;
-  try { res = await fetch(RELAY + '?' + relayParams(text).toString(), { signal: ctrl.signal, redirect: 'follow' }); }
+  try { res = await fetch(base + '?' + relayParams(text).toString(), { signal: ctrl.signal, redirect: 'follow' }); }
   catch (e) { clearTimeout(to); throw relayError(e.name === 'AbortError' ? 'TIME' : 'NET'); }
   clearTimeout(to);
   if (!res.ok) throw relayError('HTTP' + res.status);
@@ -214,17 +216,22 @@ async function askGemini(text) {
   if (!key) {
     // default path: free relay, zero setup. fetch first (precise errors), JSONP fallback.
     let reply;
-    try { reply = await askRelayFetch(text); }
-    catch (e1) {
-      const c1 = (e1.message.match(/\[(\w+)\]/) || [])[1] || '?';
-      if (c1 === 'NET' || c1 === 'TIME' || c1 === 'BLOCK' || /^HTTP/.test(c1)) {
+    const bad = c => c === 'NET' || c === 'TIME' || c === 'BLOCK' || /^HTTP/.test(c);
+    const tag = e => (e.message.match(/\[(\w+)\]/) || [])[1] || '?';
+    try { reply = await askRelayFetch(text, RELAY_W); }
+    catch (e0) {
+      if (!bad(tag(e0))) throw e0;
+      try { reply = await askRelayFetch(text, RELAY); }
+      catch (e1) {
+        const c1 = tag(e1);
+        if (!bad(c1)) throw e1;
         try { reply = await askRelayJsonp(text); }
         catch (e2) {
           const c2 = String(e2.message || '?');
           if (c2 !== 'NET' && c2 !== 'TIME' && c2 !== 'EMPTY') throw relayError(c2);
-          throw new Error(e1.message.replace(']', '/' + c2.slice(0, 12) + ']'));
+          throw new Error(e1.message.replace(']', '/W-' + tag(e0) + '/' + c2.slice(0, 12) + ']'));
         }
-      } else throw e1;
+      }
     }
     reply.split(/(?<=[.!؟?\n…])\s*/).map(s => s.trim()).filter(Boolean).forEach(speak);
     hist.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: reply }] });
@@ -362,25 +369,25 @@ async function boot() {
       if (/[\/:*•]/.test(t)) kinds.push('رموز');
       return t.length + ' حرف (' + kinds.join('+') + ') بدايته «' + t.slice(0, 3) + '»';
     };
-    if (/^https?:/i.test(raw)) { status('ده لينك مش مفتاح! افتح اللينك، ومن جواه انسخ المفتاح نفسه (خانة password) [v13]'); return; }
-    if (raw.includes('@') && !/[A-Za-z0-9][A-Za-z0-9_.\-]{29,}/.test(raw)) { status('ده إيميل مش مفتاح! انسخ خانة password من اللينك مش الإيميل [v13]'); return; }
-    if (/^[•*\s]+$/.test(raw)) { status('المنسوخ نقاط مخفية مش المفتاح. في اللينك دوس على أيقونة النسخ جنب خانة الباسورد، متنسخش النجوم [v13]'); return; }
+    if (/^https?:/i.test(raw)) { status('ده لينك مش مفتاح! افتح اللينك، ومن جواه انسخ المفتاح نفسه (خانة password) [v14]'); return; }
+    if (raw.includes('@') && !/[A-Za-z0-9][A-Za-z0-9_.\-]{29,}/.test(raw)) { status('ده إيميل مش مفتاح! انسخ خانة password من اللينك مش الإيميل [v14]'); return; }
+    if (/^[•*\s]+$/.test(raw)) { status('المنسوخ نقاط مخفية مش المفتاح. في اللينك دوس على أيقونة النسخ جنب خانة الباسورد، متنسخش النجوم [v14]'); return; }
     const m = raw.match(/[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/);
-    if (!m) { status('اللي اتلصق: ' + desc(raw) + ' - والمفتاح حوالي ٤٣ حرف بيبدأ بـ AQ. انسخه كامل من لينك المفتاح (خانة password) [v13]'); return; }
+    if (!m) { status('اللي اتلصق: ' + desc(raw) + ' - والمفتاح حوالي ٤٣ حرف بيبدأ بـ AQ. انسخه كامل من لينك المفتاح (خانة password) [v14]'); return; }
     const k = m[0];
     status('بأكد المفتاح...');
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
       if (!r.ok) {
         let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
-        status('Google رفض المفتاح اللي بدايته «' + k.slice(0, 3) + '» وطوله ' + k.length + ' (' + r.status + ')' + (d ? ': ' + d.slice(0, 90) : '') + (k.slice(0, 3) === 'AIz' ? ' - ده مفتاح قديم! الجديد من اللينك بيبدأ بـ AQ' : ' - انسخه تاني كامل من لينك المفتاح') + ' [v13]');
+        status('Google رفض المفتاح اللي بدايته «' + k.slice(0, 3) + '» وطوله ' + k.length + ' (' + r.status + ')' + (d ? ': ' + d.slice(0, 90) : '') + (k.slice(0, 3) === 'AIz' ? ' - ده مفتاح قديم! الجديد من اللينك بيبدأ بـ AQ' : ' - انسخه تاني كامل من لينك المفتاح') + ' [v14]');
         return;
       }
-    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v13]'); return; }
+    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v14]'); return; }
     store.set('geminiKey', k);
     $(inp).value = '';
     $('#setup').style.display = 'none';
-    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v13]');
+    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v14]');
     setTimeout(() => status(''), 4000);
   };
   $('#keySave').onclick = () => saveKey('#keyInp');
@@ -397,7 +404,7 @@ async function boot() {
   // no key screen by default: the free relay works with zero setup. Advanced: open #setup to use your own key.
 
   // avatar
-  head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarMood: 'happy', avatarIdleEyeContact: 0.9, avatarSpeakingEyeContact: 0.9, avatarIdleHeadMove: 0.5 });
+  head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarMood: 'happy', avatarIdleEyeContact: 0.9, avatarSpeakingEyeContact: 0.9, avatarIdleHeadMove: 0.2 });
   try {
     await head.showAvatar({ url: './coach3d.glb', body: 'M', avatarMood: 'happy' }, (ev) => {
       if (ev && ev.lengthComputable) {
