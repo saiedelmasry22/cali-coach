@@ -56,7 +56,8 @@ header a,header button{color:var(--mut);background:var(--card2);border:0;border-
       <div class="muted">صوت الكابتن</div>
       <select id="voiceSel"></select>
       <div class="muted" style="margin-top:6px">مفتاح Gemini</div>
-      <input id="keyInp" type="password" placeholder="AIza..." style="width:220px;direction:ltr;background:var(--card2);color:var(--tx);border:1px solid #2c3d4f;border-radius:8px;padding:8px">
+      <input id="keyInp" type="password" placeholder="الصق المفتاح هنا" style="width:220px;direction:ltr;background:var(--card2);color:var(--tx);border:1px solid #2c3d4f;border-radius:8px;padding:8px">
+      <button id="keyPaste" style="margin-top:6px;width:100%;background:var(--card2);border:1px solid var(--acc);border-radius:8px;padding:8px;color:var(--acc);font-weight:700;cursor:pointer">📋 لصق وفحص تلقائي</button>
       <button id="keySave" style="margin-top:6px;width:100%;background:var(--acc);border:0;border-radius:8px;padding:8px;color:#1b1200;font-weight:700;cursor:pointer">حفظ</button>
     </div>
     <div id="loadbar"><div>جاري تجهيز الكابتن...</div><div class="bar"><i id="lbar"></i></div><div class="muted" id="lpct"></div></div>
@@ -65,8 +66,9 @@ header a,header button{color:var(--mut);background:var(--card2);border:0;border-
       <div class="card">
         <h2 style="margin-top:0">إعداد مفتاح Gemini (مجاني)</h2>
         <p class="muted">المحادثة تحتاج مفتاح Gemini المجاني الخاص بك. يُحفظ على جوالك فقط ولا يُرسل لأي مكان غير Google.</p>
-        <p class="muted">الخطوات على موبايلك:<br>١) افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> في كروم<br>٢) سجّل دخولك بحساب Google (saiedelmasry22)<br>٣) اضغط الزر الأزرق «Create API key» ثم «Create key»<br>٤) المفتاح هيظهر في القائمة: اضغط عليه (أو على أيقونة النسخ) عشان يتنسخ<br>٥) ارجع لهذه الصفحة والصقه في المربع تحت<br><b>المفتاح طويل وبيبدأ بحروف AIza — لازم يتلصق كامل.</b></p>
-        <input id="keyInp2" type="password" placeholder="AIza...">
+        <p class="muted">أسهل طريقة: إنستينكت بعت لك <b>لينك المفتاح</b> في واتساب.<br>١) افتح اللينك واضغط نسخ (Copy)<br>٢) ارجع هنا واضغط «لصق وفحص تلقائي» تحت — خلاص!<br><span style="opacity:.75">لو اللينك مش معاك: افتح <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a>، سجّل دخولك، انسخ مفتاحك من القائمة والصقه هنا.</span></p>
+        <input id="keyInp2" type="password" placeholder="الصق المفتاح هنا">
+        <button id="keyPaste2" style="background:var(--card2);border:1px solid var(--acc);color:var(--acc)">📋 لصق وفحص تلقائي</button>
         <button id="keySave2">حفظ وابدأ</button>
       </div>
     </div>
@@ -80,6 +82,6 @@ header a,header button{color:var(--mut);background:var(--card2);border:0;border-
   </div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186/build/three.module.js/+esm","three/examples/":"https://cdn.jsdelivr.net/npm/three@0.186/examples/","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186/examples/jsm/"}}</script>
-<script type="module" src="talk.js?v=4"></script>
+<script type="module" src="talk.js?v=5"></script>
 </body>
 </html>

@@ -148,7 +148,7 @@ const SYS = `أنت «كابتن كالي»، مدرب كلستنكس (تمار�
 ` + appContext();
 
 // ---------- Gemini streaming ----------
-const MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash']; // 2.x retired for new keys (Google, Dec 2026)
 let modelIdx = 0;
 
 async function askGemini(text) {
@@ -275,15 +275,15 @@ async function boot() {
   $('#voiceSel').onchange = () => { store.set('voiceURI', $('#voiceSel').value); };
   const saveKey = async (inp) => {
     const raw = $(inp).value || '';
-    const m = raw.match(/AIza[\w-]{20,}/);
-    if (!m) { status('الصق المفتاح كاملاً، يبدأ بحروف AIza'); return; }
+    const m = raw.match(/[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/);
+    if (!m) { status('الصق المفتاح كاملاً من اللينك أو من AI Studio'); return; }
     const k = m[0];
     status('بأكد المفتاح...');
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
       if (!r.ok) {
         let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
-        status('المفتاح مش شغال (' + r.status + '). انسخه تاني من AI Studio بالكامل.');
+        status('المفتاح مش شغال (' + r.status + '). انسخه تاني بالكامل.');
         return;
       }
     } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني.'); return; }
@@ -295,6 +295,14 @@ async function boot() {
   };
   $('#keySave').onclick = () => saveKey('#keyInp');
   $('#keySave2').onclick = () => saveKey('#keyInp2');
+  ['#keyInp', '#keyInp2'].forEach(id => { const el = $(id); if (el) el.addEventListener('paste', () => setTimeout(() => saveKey(id), 200)); });
+  const pasteBtn = (btn, inp) => { const b = $(btn); if (!b) return; b.onclick = async () => {
+    try { const t = await navigator.clipboard.readText(); if (t) { $(inp).value = t; saveKey(inp); } else status('مفيش مفتاح منسوخ، انسخه الأول من اللينك'); }
+    catch (e) { status('الصقه يدويًا في المربع واضغط حفظ'); }
+  }; };
+  pasteBtn('#keyPaste', '#keyInp');
+  pasteBtn('#keyPaste2', '#keyInp2');
+  if (location.hash === '#setup') $('#setup').style.display = 'flex';
 
   if (!store.get('geminiKey', null)) $('#setup').style.display = 'flex';
 
