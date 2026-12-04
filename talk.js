@@ -130,10 +130,25 @@ const SYS = `أنت «كابتن كالي»، مدرب كلستنكس (تمار�
 ` + appContext();
 
 // ---------- Gemini streaming ----------
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+let modelIdx = 0;
+
 async function askGemini(text) {
   const key = store.get('geminiKey', null);
   if (!key) { $('#setup').style.display = 'flex'; throw new Error('nokey'); }
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse&key=' + encodeURIComponent(key);
+  let lastErr = null;
+  for (let i = modelIdx; i < MODELS.length; i++) {
+    try { return await askGeminiModel(MODELS[i], key, text, i); }
+    catch (e) {
+      if (e.modelProblem) { lastErr = e; continue; } // try next model
+      throw e;
+    }
+  }
+  throw lastErr || new Error('تعذر الوصول لنموذج Gemini');
+}
+
+async function askGeminiModel(model, key, text, idx) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':streamGenerateContent?alt=sse&key=' + encodeURIComponent(key);
   const body = {
     system_instruction: { parts: [{ text: SYS }] },
     contents: hist.concat([{ role: 'user', parts: [{ text }] }]),
@@ -141,11 +156,20 @@ async function askGemini(text) {
   };
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) {
-    let m = 'خطأ ' + res.status;
-    if (res.status === 400 || res.status === 403) m = 'المفتاح غير صالح. راجعه في الإعدادات.';
-    else if (res.status === 429) m = 'تم تجاوز الحد المجاني مؤقتاً. جرب بعد دقيقة.';
-    throw new Error(m);
+    let detail = '';
+    try { const eb = await res.json(); detail = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
+    if (/API key not valid|API_KEY_INVALID|key is invalid/i.test(detail)) {
+      const er = new Error('المفتاح غير صالح. امسحه من الإعدادات والصقه كاملاً من أول AIza.');
+      er.keyProblem = true; throw er;
+    }
+    if (res.status === 404 || /not found|is not supported|NOT_FOUND/i.test(detail)) {
+      const er = new Error('model'); er.modelProblem = true; throw er;
+    }
+    if (res.status === 429) throw new Error('تم تجاوز الحد المجاني مؤقتاً. جرب بعد دقيقة.');
+    if (res.status === 400 || res.status === 403) throw new Error('المفتاح غير صالح أو غير مفعّل. راجعه في الإعدادات.' + (detail ? ' (' + detail.slice(0, 80) + ')' : ''));
+    throw new Error('خطأ ' + res.status + (detail ? ': ' + detail.slice(0, 80) : ''));
   }
+  modelIdx = idx;
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '', full = '', done = 0;
@@ -231,7 +255,26 @@ async function boot() {
   $('#txt').addEventListener('keydown', e => { if (e.key === 'Enter') $('#send').click(); });
   $('#bSet').onclick = () => { const p = $('#vpanel'); p.style.display = p.style.display === 'block' ? 'none' : 'block'; fillVoiceSel(); $('#keyInp').value = store.get('geminiKey', '') || ''; };
   $('#voiceSel').onchange = () => { store.set('voiceURI', $('#voiceSel').value); };
-  const saveKey = (inp) => { const k = $(inp).value.trim(); if (k.length > 10) { store.set('geminiKey', k); $(inp).value = ''; $('#setup').style.display = 'none'; status('تم حفظ المفتاح'); setTimeout(() => status(''), 2000); } };
+  const saveKey = async (inp) => {
+    const raw = $(inp).value || '';
+    const m = raw.match(/AIza[\w-]{20,}/);
+    if (!m) { status('الصق المفتاح كاملاً، يبدأ بحروف AIza'); return; }
+    const k = m[0];
+    status('بأكد المفتاح...');
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
+      if (!r.ok) {
+        let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
+        status('المفتاح مش شغال (' + r.status + '). انسخه تاني من AI Studio بالكامل.');
+        return;
+      }
+    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني.'); return; }
+    store.set('geminiKey', k);
+    $(inp).value = '';
+    $('#setup').style.display = 'none';
+    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن');
+    setTimeout(() => status(''), 4000);
+  };
   $('#keySave').onclick = () => saveKey('#keyInp');
   $('#keySave2').onclick = () => saveKey('#keyInp2');
 
