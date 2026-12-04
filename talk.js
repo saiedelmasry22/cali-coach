@@ -275,22 +275,35 @@ async function boot() {
   $('#voiceSel').onchange = () => { store.set('voiceURI', $('#voiceSel').value); };
   const saveKey = async (inp) => {
     const raw = ($(inp).value || '').trim();
+    // describe what was pasted without exposing the secret itself
+    const desc = (t) => {
+      const kinds = [];
+      if (/[A-Za-z]/.test(t)) kinds.push('حروف');
+      if (/[0-9]/.test(t)) kinds.push('أرقام');
+      if (/[.]/.test(t)) kinds.push('نقاط');
+      if (/[@]/.test(t)) kinds.push('@');
+      if (/[\/:*•]/.test(t)) kinds.push('رموز');
+      return t.length + ' حرف (' + kinds.join('+') + ') بدايته «' + t.slice(0, 3) + '»';
+    };
+    if (/^https?:/i.test(raw)) { status('ده لينك مش مفتاح! افتح اللينك، ومن جواه انسخ المفتاح نفسه (خانة password) [v11]'); return; }
+    if (raw.includes('@') && !/[A-Za-z0-9][A-Za-z0-9_.\-]{29,}/.test(raw)) { status('ده إيميل مش مفتاح! انسخ خانة password من اللينك مش الإيميل [v11]'); return; }
+    if (/^[•*\s]+$/.test(raw)) { status('المنسوخ نقاط مخفية مش المفتاح. في اللينك دوس على أيقونة النسخ جنب خانة الباسورد، متنسخش النجوم [v11]'); return; }
     const m = raw.match(/[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/);
-    if (!m) { status('اللي اتلصق فيه ' + raw.length + ' حرف بس، والمفتاح حوالي ٤٠ حرف. انسخه كامل من لينك المفتاح (خانة password) [v10]'); return; }
+    if (!m) { status('اللي اتلصق: ' + desc(raw) + ' - والمفتاح حوالي ٤٣ حرف بيبدأ بـ AQ. انسخه كامل من لينك المفتاح (خانة password) [v11]'); return; }
     const k = m[0];
     status('بأكد المفتاح...');
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
       if (!r.ok) {
         let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
-        status('Google رفض المفتاح اللي بدايته ' + k.slice(0, 6) + '… (' + r.status + ')' + (d ? ': ' + d.slice(0, 100) : '') + ' - انسخه تاني كامل من لينك المفتاح [v10]');
+        status('Google رفض المفتاح اللي بدايته «' + k.slice(0, 3) + '» وطوله ' + k.length + ' (' + r.status + ')' + (d ? ': ' + d.slice(0, 90) : '') + (k.slice(0, 3) === 'AIz' ? ' - ده مفتاح قديم! الجديد من اللينك بيبدأ بـ AQ' : ' - انسخه تاني كامل من لينك المفتاح') + ' [v11]');
         return;
       }
-    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v10]'); return; }
+    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v11]'); return; }
     store.set('geminiKey', k);
     $(inp).value = '';
     $('#setup').style.display = 'none';
-    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v10]');
+    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v11]');
     setTimeout(() => status(''), 4000);
   };
   $('#keySave').onclick = () => saveKey('#keyInp');
