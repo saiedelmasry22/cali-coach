@@ -55,8 +55,10 @@ function fillVoiceSel() {
 // so we aim a bit above screen center: upright, confident eye contact.
 function lookUser(ms) {
   if (!head) return;
-  try { head.lookAt(window.innerWidth / 2, window.innerHeight * 0.30, ms); } catch (e) {}
+  try { head.lookAt(window.innerWidth / 2, window.innerHeight * 0.22, ms); } catch (e) {}
 }
+// idle drift pulls this model's head down, so keep re-aiming gently.
+setInterval(() => { if (head) lookUser(1800); }, 2200);
 
 // ---------- lip-sync driver ----------
 // Pushes viseme animations into TalkingHead's animation queue, timed either
@@ -154,22 +156,54 @@ let modelIdx = 0;
 // ---------- free relay (no key needed) ----------
 const RELAY = 'https://script.google.com/macros/s/AKfycbw5OKTPggqQFUkuKUfBrn1jNw23hQ-aJaog7fKZsP_lyqaKLZzQja4kATq4QZJiOG0Y/exec';
 
-function askRelay(text) {
+function relayParams(extra) {
+  const h = hist.slice(-4).map(m => [m.role === 'model' ? 'a' : 'u', (m.parts[0].text || '').slice(0, 300)]);
+  const params = new URLSearchParams(Object.assign({ q: (extra || '').slice(0, 800), h: JSON.stringify(h) }, {}));
+  const ctx = appContext(); if (ctx.trim()) params.set('c', ctx.slice(0, 400));
+  return params;
+}
+
+function relayError(code) {
+  const c = String(code || 'UNKNOWN');
+  if (c === 'daily_limit') return new Error('الحد اليومي المجاني خلص. جرب بكرة. [CAP]');
+  if (c === 'gemini_429') return new Error('الخدمة زحمة دلوقتي. جرب بعد دقيقة. [G429]');
+  if (/^gemini_/.test(c)) return new Error('مشكلة في الخدمة. جرب تاني. [' + c.replace('gemini_', 'G') + ']');
+  if (c === 'no_server_key') return new Error('الخدمة مش مظبوطة. قول لسعيد يكلمني. [SRV-KEY]');
+  if (c === 'NET') return new Error('مفيش اتصال بالخدمة من الشبكة دي. [NET]');
+  if (c === 'TIME') return new Error('الشبكة بطيئة أو الخدمة بتاخد وقت. جرب تاني. [TIME]');
+  if (c === 'BLOCK') return new Error('المتصفح حجب الاتصال بالخدمة. جرب كروم. [BLOCK]');
+  return new Error('مشكلة مؤقتة في الخدمة. جرب تاني. [' + c.slice(0, 20) + ']');
+}
+
+async function askRelayFetch(text) {
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), 20000);
+  let res;
+  try { res = await fetch(RELAY + '?' + relayParams(text).toString(), { signal: ctrl.signal, redirect: 'follow' }); }
+  catch (e) { clearTimeout(to); throw relayError(e.name === 'AbortError' ? 'TIME' : 'NET'); }
+  clearTimeout(to);
+  if (!res.ok) throw relayError('HTTP' + res.status);
+  let o;
+  try { o = await res.json(); } catch (e) { throw relayError('BLOCK'); }
+  if (o && o.reply) return o.reply;
+  throw relayError(o && o.error ? o.error : 'EMPTY');
+}
+
+function askRelayJsonp(text) {
   return new Promise((resolve, reject) => {
     const cb = 'caliCb' + Date.now() + Math.floor(Math.random() * 1000);
-    const h = hist.slice(-4).map(m => [m.role === 'model' ? 'a' : 'u', (m.parts[0].text || '').slice(0, 300)]);
-    const params = new URLSearchParams({ cb, q: text.slice(0, 800), h: JSON.stringify(h) });
-    const ctx = appContext(); if (ctx.trim()) params.set('c', ctx.slice(0, 400));
+    const params = relayParams(text); params.set('cb', cb);
     const s = document.createElement('script');
-    const to = setTimeout(() => { cleanup(); reject(new Error('الشبكة بطيئة. جرب تاني.')); }, 25000);
+    let loaded = false;
+    const to = setTimeout(() => { cleanup(); reject(new Error('TIME')); }, 20000);
     window[cb] = (o) => {
       cleanup();
       if (o && o.reply) resolve(o.reply);
-      else if (o && o.error === 'daily_limit') reject(new Error('الحد اليومي المجاني خلص. جرب بكرة.'));
-      else reject(new Error('مشكلة مؤقتة في الخدمة. جرب تاني.' + (o && o.error ? ' (' + String(o.error).slice(0, 40) + ')' : '')));
+      else reject(new Error(o && o.error ? String(o.error) : 'EMPTY'));
     };
     function cleanup() { clearTimeout(to); try { delete window[cb]; } catch (e) { window[cb] = undefined; } s.remove(); }
-    s.onerror = () => { cleanup(); reject(new Error('مفيش إنترنت أو الخدمة مش متاحة دلوقتي.')); };
+    s.onload = () => { loaded = true; };
+    s.onerror = () => { cleanup(); reject(new Error('NET')); };
     s.src = RELAY + '?' + params.toString();
     document.head.appendChild(s);
   });
@@ -178,8 +212,20 @@ function askRelay(text) {
 async function askGemini(text) {
   const key = store.get('geminiKey', null);
   if (!key) {
-    // default path: free relay, zero setup
-    const reply = await askRelay(text);
+    // default path: free relay, zero setup. fetch first (precise errors), JSONP fallback.
+    let reply;
+    try { reply = await askRelayFetch(text); }
+    catch (e1) {
+      const c1 = (e1.message.match(/\[(\w+)\]/) || [])[1] || '?';
+      if (c1 === 'NET' || c1 === 'TIME' || c1 === 'BLOCK' || /^HTTP/.test(c1)) {
+        try { reply = await askRelayJsonp(text); }
+        catch (e2) {
+          const c2 = String(e2.message || '?');
+          if (c2 !== 'NET' && c2 !== 'TIME' && c2 !== 'EMPTY') throw relayError(c2);
+          throw new Error(e1.message.replace(']', '/' + c2.slice(0, 12) + ']'));
+        }
+      } else throw e1;
+    }
     reply.split(/(?<=[.!؟?\n…])\s*/).map(s => s.trim()).filter(Boolean).forEach(speak);
     hist.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: reply }] });
     if (hist.length > 12) hist = hist.slice(-12);
@@ -316,25 +362,25 @@ async function boot() {
       if (/[\/:*•]/.test(t)) kinds.push('رموز');
       return t.length + ' حرف (' + kinds.join('+') + ') بدايته «' + t.slice(0, 3) + '»';
     };
-    if (/^https?:/i.test(raw)) { status('ده لينك مش مفتاح! افتح اللينك، ومن جواه انسخ المفتاح نفسه (خانة password) [v12]'); return; }
-    if (raw.includes('@') && !/[A-Za-z0-9][A-Za-z0-9_.\-]{29,}/.test(raw)) { status('ده إيميل مش مفتاح! انسخ خانة password من اللينك مش الإيميل [v12]'); return; }
-    if (/^[•*\s]+$/.test(raw)) { status('المنسوخ نقاط مخفية مش المفتاح. في اللينك دوس على أيقونة النسخ جنب خانة الباسورد، متنسخش النجوم [v12]'); return; }
+    if (/^https?:/i.test(raw)) { status('ده لينك مش مفتاح! افتح اللينك، ومن جواه انسخ المفتاح نفسه (خانة password) [v13]'); return; }
+    if (raw.includes('@') && !/[A-Za-z0-9][A-Za-z0-9_.\-]{29,}/.test(raw)) { status('ده إيميل مش مفتاح! انسخ خانة password من اللينك مش الإيميل [v13]'); return; }
+    if (/^[•*\s]+$/.test(raw)) { status('المنسوخ نقاط مخفية مش المفتاح. في اللينك دوس على أيقونة النسخ جنب خانة الباسورد، متنسخش النجوم [v13]'); return; }
     const m = raw.match(/[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/);
-    if (!m) { status('اللي اتلصق: ' + desc(raw) + ' - والمفتاح حوالي ٤٣ حرف بيبدأ بـ AQ. انسخه كامل من لينك المفتاح (خانة password) [v12]'); return; }
+    if (!m) { status('اللي اتلصق: ' + desc(raw) + ' - والمفتاح حوالي ٤٣ حرف بيبدأ بـ AQ. انسخه كامل من لينك المفتاح (خانة password) [v13]'); return; }
     const k = m[0];
     status('بأكد المفتاح...');
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
       if (!r.ok) {
         let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
-        status('Google رفض المفتاح اللي بدايته «' + k.slice(0, 3) + '» وطوله ' + k.length + ' (' + r.status + ')' + (d ? ': ' + d.slice(0, 90) : '') + (k.slice(0, 3) === 'AIz' ? ' - ده مفتاح قديم! الجديد من اللينك بيبدأ بـ AQ' : ' - انسخه تاني كامل من لينك المفتاح') + ' [v12]');
+        status('Google رفض المفتاح اللي بدايته «' + k.slice(0, 3) + '» وطوله ' + k.length + ' (' + r.status + ')' + (d ? ': ' + d.slice(0, 90) : '') + (k.slice(0, 3) === 'AIz' ? ' - ده مفتاح قديم! الجديد من اللينك بيبدأ بـ AQ' : ' - انسخه تاني كامل من لينك المفتاح') + ' [v13]');
         return;
       }
-    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v12]'); return; }
+    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v13]'); return; }
     store.set('geminiKey', k);
     $(inp).value = '';
     $('#setup').style.display = 'none';
-    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v12]');
+    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v13]');
     setTimeout(() => status(''), 4000);
   };
   $('#keySave').onclick = () => saveKey('#keyInp');
