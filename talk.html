@@ -86,7 +86,7 @@ header a,header button{color:var(--mut);background:var(--card2);border:0;border-
 <script>
 document.addEventListener('click',async e=>{if(e.target&&e.target.id==='hardReset'){e.preventDefault();try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister();const ks=await caches.keys();for(const k of ks)await caches.delete(k);}catch(x){}location.href=location.pathname+'?r='+Date.now()+'#setup';}});
 if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!window.__swr){window.__swr=1;location.reload();}});}</script>
-<script type="module" src="talk.js?v=6"></script>
-<div id="vtag" style="position:fixed;bottom:4px;left:6px;font-size:10px;opacity:.45;z-index:50;direction:ltr">v9</div>
+<script type="module" src="talk.js?v=7"></script>
+<div id="vtag" style="position:fixed;bottom:4px;left:6px;font-size:10px;opacity:.45;z-index:50;direction:ltr">v10</div>
 </body>
 </html>

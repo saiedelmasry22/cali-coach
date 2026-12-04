@@ -274,23 +274,23 @@ async function boot() {
   $('#bSet').onclick = () => { const p = $('#vpanel'); p.style.display = p.style.display === 'block' ? 'none' : 'block'; fillVoiceSel(); $('#keyInp').value = store.get('geminiKey', '') || ''; };
   $('#voiceSel').onchange = () => { store.set('voiceURI', $('#voiceSel').value); };
   const saveKey = async (inp) => {
-    const raw = $(inp).value || '';
+    const raw = ($(inp).value || '').trim();
     const m = raw.match(/[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/);
-    if (!m) { status('الصق المفتاح كاملاً من اللينك أو من AI Studio [v9]'); return; }
+    if (!m) { status('اللي اتلصق فيه ' + raw.length + ' حرف بس، والمفتاح حوالي ٤٠ حرف. انسخه كامل من لينك المفتاح (خانة password) [v10]'); return; }
     const k = m[0];
     status('بأكد المفتاح...');
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
       if (!r.ok) {
         let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
-        status('المفتاح مش شغال (' + r.status + ')' + (d ? ': ' + d.slice(0, 120) : '. انسخه تاني بالكامل.') + ' [v9]');
+        status('Google رفض المفتاح اللي بدايته ' + k.slice(0, 6) + '… (' + r.status + ')' + (d ? ': ' + d.slice(0, 100) : '') + ' - انسخه تاني كامل من لينك المفتاح [v10]');
         return;
       }
-    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v9]'); return; }
+    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v10]'); return; }
     store.set('geminiKey', k);
     $(inp).value = '';
     $('#setup').style.display = 'none';
-    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v9]');
+    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v10]');
     setTimeout(() => status(''), 4000);
   };
   $('#keySave').onclick = () => saveKey('#keyInp');
