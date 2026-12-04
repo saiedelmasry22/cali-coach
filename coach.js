@@ -19,7 +19,7 @@ let startDate = store.get('start', null);
 // ---------- text ----------
 const T = {
   ar: {
-    home: 'الرئيسية', ex: 'التمارين', plan: 'خطتي', prog: 'تقدمي', set: 'الإعدادات',
+    home: 'الرئيسية', ex: 'التمارين', plan: 'خطتي', prog: 'تقدمي', set: 'الإعدادات', talk3d: 'الكابتن',
     hello: 'أهلاً بك يا بطل', coachname: 'الكابتن كالي', tagline: 'مدربك الشخصي بالكاميرا، مجاناً',
     todays: 'تمرين اليوم', start: 'ابدأ', setup: 'أنشئ ملفك وخطتك أولاً', createPlan: 'إنشاء الخطة',
     age: 'العمر (سنة)', weight: 'الوزن (كجم)', height: 'الطول (سم)', level: 'مستواك الحالي',
@@ -52,7 +52,7 @@ const T = {
     getReady: 'استعد', bodyLine: 'جسم مستقيم'
   },
   en: {
-    home: 'Home', ex: 'Exercises', plan: 'My plan', prog: 'Progress', set: 'Settings',
+    home: 'Home', ex: 'Exercises', plan: 'My plan', prog: 'Progress', set: 'Settings', talk3d: 'Coach',
     hello: 'Welcome, champ', coachname: 'Coach Cali', tagline: 'Your camera personal trainer, free',
     todays: "Today's workout", start: 'Start', setup: 'Create your profile and plan first', createPlan: 'Create plan',
     age: 'Age (years)', weight: 'Weight (kg)', height: 'Height (cm)', level: 'Current level',
@@ -218,9 +218,9 @@ function render() {
   const app = $('#app');
   document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   const nav = $('#nav');
-  const tabs = [['home', '🏠', 'home'], ['ex', '📚', 'ex'], ['plan', '📋', 'plan'], ['prog', '📈', 'prog'], ['set', '⚙️', 'set']];
+  const tabs = [['home', '🏠', 'home'], ['ex', '📚', 'ex'], ['plan', '📋', 'plan'], ['prog', '📈', 'prog'], ['talk3d', '🧔🏻‍♂️', 'talk3d'], ['set', '⚙️', 'set']];
   nav.innerHTML = tabs.map(x => `<button data-tab="${x[0]}" class="${tab === x[0] ? 'on' : ''}"><span>${x[1]}</span>${t(x[2])}</button>`).join('');
-  nav.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.tab; sub = null; render(); window.scrollTo(0, 0); });
+  nav.querySelectorAll('button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'talk3d') { location.href = 'talk.html'; return; } tab = b.dataset.tab; sub = null; render(); window.scrollTo(0, 0); });
   if (!profile && tab !== 'set' && tab !== 'ex') { app.innerHTML = head() + profileForm(); bindProfile(); return; }
   if (tab === 'home') app.innerHTML = head() + homeView();
   else if (tab === 'ex') app.innerHTML = head() + exView();

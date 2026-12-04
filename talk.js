@@ -1,0 +1,276 @@
+import { TalkingHead } from './talkinghead.mjs';
+import { LipsyncAr } from './lipsync-ar.mjs';
+
+const $ = s => document.querySelector(s);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('cali.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('cali.' + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+let head = null;
+const arLip = new LipsyncAr();
+let hist = [];           // Gemini conversation history
+let busy = false;        // a Gemini round is in flight
+let rec = null;          // SpeechRecognition
+let listening = false;
+
+// ---------- UI ----------
+function status(s) { $('#status').textContent = s || ''; }
+function addMsg(cls, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls; d.textContent = text;
+  $('#chat').appendChild(d);
+  $('#chat').scrollTop = $('#chat').scrollHeight;
+  while ($('#chat').children.length > 30) $('#chat').firstChild.remove();
+}
+
+// ---------- voices ----------
+let voices = [];
+function loadVoices() { try { voices = speechSynthesis.getVoices() || []; } catch (e) { voices = []; } }
+function arVoices() { return voices.filter(v => (v.lang || '').replace('_', '-').toLowerCase().startsWith('ar')); }
+function pickVoice() {
+  const sel = store.get('voiceURI', null);
+  const ar = arVoices();
+  if (sel) { const v = voices.find(x => x.voiceURI === sel); if (v) return v; }
+  return ar.find(v => /google/i.test(v.name) && /eg/i.test(v.lang))
+      || ar.find(v => /google/i.test(v.name))
+      || ar.find(v => /eg/i.test(v.lang)) || ar[0] || null;
+}
+function fillVoiceSel() {
+  const s = $('#voiceSel');
+  const ar = arVoices();
+  s.innerHTML = '';
+  if (!ar.length) { s.innerHTML = '<option value="">لا يوجد صوت عربي على هذا الجهاز</option>'; return; }
+  const cur = pickVoice();
+  ar.forEach(v => {
+    const o = document.createElement('option');
+    o.value = v.voiceURI; o.textContent = v.name + ' (' + v.lang + ')';
+    if (cur && v.voiceURI === cur.voiceURI) o.selected = true;
+    s.appendChild(o);
+  });
+}
+
+// ---------- lip-sync driver ----------
+// Pushes viseme animations into TalkingHead's animation queue, timed either
+// by SpeechSynthesis word-boundary events or by estimate.
+function scheduleWord(word, startMs) {
+  const clean = arLip.preProcessText(word);
+  if (!clean) return startMs + 60;
+  const val = arLip.wordsToVisemes(clean);
+  if (!val || !val.visemes.length) return startMs + 60 * [...word].length;
+  const total = val.times[val.times.length - 1] + val.durations[val.durations.length - 1];
+  const wordDur = Math.max(130, [...clean].length * 70);
+  val.visemes.forEach((v, j) => {
+    const t0 = startMs + (val.times[j] / total) * wordDur;
+    const t1 = t0 + Math.max(50, (val.durations[j] / total) * wordDur);
+    head.animQueue.push({
+      template: { name: 'viseme' },
+      ts: [Math.max(head.animClock, t0 - 45), t0, t1],
+      vs: { ['viseme_' + v]: [null, (v === 'PP' || v === 'FF') ? 0.85 : 0.6, 0] }
+    });
+  });
+  return startMs + wordDur + 35;
+}
+
+function speak(text) {
+  if (!text.trim()) return;
+  addMsg('c', text);
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice();
+  if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'ar-EG'; }
+  u.rate = 1.0; u.pitch = 0.9; u.volume = 1;
+
+  const words = text.split(/\s+/).filter(Boolean);
+  let nextIdx = 0, gotBoundary = false;
+  const estAll = () => {
+    let t = head.animClock + 60;
+    for (let i = nextIdx; i < words.length; i++) t = scheduleWord(words[i], t);
+    nextIdx = words.length;
+  };
+  u.onstart = () => { setTimeout(() => { if (!gotBoundary) estAll(); }, 260); };
+  u.onboundary = (e) => {
+    if (e.charIndex === undefined) return;
+    gotBoundary = true;
+    const ci = e.charIndex;
+    let acc = 0;
+    for (let i = 0; i < words.length; i++) {
+      const st = text.indexOf(words[i], acc);
+      if (st === ci) {
+        if (i >= nextIdx) { scheduleWord(words[i], head.animClock + 40); nextIdx = i + 1; }
+        return;
+      }
+      acc = (st < 0 ? acc : st + words[i].length);
+    }
+  };
+  u.onend = () => { setTimeout(() => { if (!gotBoundary && nextIdx < words.length) estAll(); }, 200); };
+  speechSynthesis.speak(u);
+}
+
+function stopSpeaking() {
+  try { speechSynthesis.cancel(); } catch (e) {}
+}
+
+// ---------- app context for the coach ----------
+function appContext() {
+  try {
+    const p = store.get('profile', null);
+    const h = store.get('history', []);
+    let s = '';
+    if (p) s += `بيانات المتدرب: العمر ${p.age || '?'} سنة، الوزن ${p.weight || '?'} كجم، الطول ${p.height || '?'} سم، المستوى ${p.level || 'مبتدئ'}.\n`;
+    if (h.length) {
+      const last = h.slice(-3).map(x => `${x.ex}: ${x.good || 0} صحيحة من ${(x.good || 0) + (x.bad || 0)}`).join('، ');
+      s += `آخر تمارينه: ${last}. إجمالي الجلسات: ${h.length}.\n`;
+    }
+    return s;
+  } catch (e) { return ''; }
+}
+
+const SYS = `أنت «كابتن كالي»، مدرب كلستنكس (تمارين وزن الجسم) مصري ودود وخبير، بتتكلم بالعامية المصرية البسيطة. المستخدم اسمه سعيد.
+قواعد: ردودك قصيرة جداً (جملة أو اتنين، ٤٠ كلمة كحد أقصى). ممنوع إيموجي أو نجوم أو رموز تنسيق، لأن ردك هيتقال بصوت عالي. شجّع سعيد وادعمه. لو السؤال عن التمرين أو الصحة جاوب كمدرب مسؤول وحذّر باختصار عند الخطر. لو عن أي موضوع تاني جاوب كصديق باختصار. لو مش عارف، قول مش متأكد.
+` + appContext();
+
+// ---------- Gemini streaming ----------
+async function askGemini(text) {
+  const key = store.get('geminiKey', null);
+  if (!key) { $('#setup').style.display = 'flex'; throw new Error('nokey'); }
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse&key=' + encodeURIComponent(key);
+  const body = {
+    system_instruction: { parts: [{ text: SYS }] },
+    contents: hist.concat([{ role: 'user', parts: [{ text }] }]),
+    generationConfig: { maxOutputTokens: 180, temperature: 0.7 }
+  };
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    let m = 'خطأ ' + res.status;
+    if (res.status === 400 || res.status === 403) m = 'المفتاح غير صالح. راجعه في الإعدادات.';
+    else if (res.status === 429) m = 'تم تجاوز الحد المجاني مؤقتاً. جرب بعد دقيقة.';
+    throw new Error(m);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', full = '', done = 0;
+  const flush = (final) => {
+    const re = /[^.!؟?\n…]+[.!؟?\n…]+/g;
+    let m, last = done;
+    while ((m = re.exec(full)) !== null) {
+      if (m.index + m[0].length > done) { speak(m[0].trim()); done = m.index + m[0].length; }
+      last = done;
+    }
+    if (final && full.slice(done).trim()) speak(full.slice(done).trim());
+  };
+  for (;;) {
+    const { done: rd, value } = await reader.read();
+    if (rd) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      const js = line.slice(5).trim();
+      if (!js || js === '[DONE]') continue;
+      try {
+        const o = JSON.parse(js);
+        const t = (o.candidates && o.candidates[0] && o.candidates[0].content && o.candidates[0].content.parts || []).map(p => p.text || '').join('');
+        if (t) { full += t; flush(false); }
+      } catch (e) {}
+    }
+  }
+  flush(true);
+  hist.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: full }] });
+  if (hist.length > 12) hist = hist.slice(-12);
+}
+
+async function ask(text) {
+  if (busy || !text.trim()) return;
+  busy = true;
+  stopSpeaking();
+  addMsg('u', text);
+  status('الكابتن بيفكر...');
+  if (head) head.setMood('neutral');
+  try {
+    await askGemini(text);
+    status('');
+  } catch (e) {
+    if (e.message !== 'nokey') { addMsg('c', '⚠️ ' + e.message); status(''); }
+  }
+  busy = false;
+}
+
+// ---------- mic ----------
+function setupRec() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  const r = new SR();
+  r.lang = 'ar-EG';
+  r.interimResults = false;
+  r.continuous = false;
+  r.onresult = (e) => {
+    const t = e.results[e.results.length - 1][0].transcript;
+    $('#txt').value = '';
+    ask(t);
+  };
+  r.onerror = (e) => { status(e.error === 'not-allowed' ? 'اسمح بالميكروفون من إعدادات المتصفح' : 'مش سامعك، جرب تاني'); };
+  r.onend = () => { listening = false; $('#mic').classList.remove('on'); };
+  return r;
+}
+
+// ---------- boot ----------
+async function boot() {
+  loadVoices();
+  try { speechSynthesis.onvoiceschanged = () => { loadVoices(); fillVoiceSel(); }; } catch (e) {}
+  rec = setupRec();
+
+  $('#mic').onclick = () => {
+    if (!rec) { status('التعرف الصوتي غير مدعوم في هذا المتصفح، استخدم الكتابة'); return; }
+    if (listening) { try { rec.stop(); } catch (e) {} return; }
+    stopSpeaking();
+    try { rec.start(); listening = true; $('#mic').classList.add('on'); status('اسمعك... اتكلم'); }
+    catch (e) { status('جرب تاني'); }
+  };
+  $('#send').onclick = () => { const t = $('#txt').value.trim(); if (t) { $('#txt').value = ''; ask(t); } };
+  $('#txt').addEventListener('keydown', e => { if (e.key === 'Enter') $('#send').click(); });
+  $('#bSet').onclick = () => { const p = $('#vpanel'); p.style.display = p.style.display === 'block' ? 'none' : 'block'; fillVoiceSel(); $('#keyInp').value = store.get('geminiKey', '') || ''; };
+  $('#voiceSel').onchange = () => { store.set('voiceURI', $('#voiceSel').value); };
+  const saveKey = (inp) => { const k = $(inp).value.trim(); if (k.length > 10) { store.set('geminiKey', k); $(inp).value = ''; $('#setup').style.display = 'none'; status('تم حفظ المفتاح'); setTimeout(() => status(''), 2000); } };
+  $('#keySave').onclick = () => saveKey('#keyInp');
+  $('#keySave2').onclick = () => saveKey('#keyInp2');
+
+  if (!store.get('geminiKey', null)) $('#setup').style.display = 'flex';
+
+  // avatar
+  head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarIdleHeadMove: 0.4 });
+  try {
+    await head.showAvatar({ url: './coach3d.glb', body: 'M', avatarMood: 'neutral' }, (ev) => {
+      if (ev && ev.lengthComputable) {
+        const p = Math.round(100 * ev.loaded / ev.total);
+        $('#lbar').style.width = p + '%'; $('#lpct').textContent = p + '%';
+      }
+    });
+    $('#loadbar').style.display = 'none';
+    $('#startov').style.display = 'flex';
+    $('#bStart').onclick = () => {
+      $('#startov').style.display = 'none';
+      try { head.audioCtx.resume(); } catch (e) {}
+      const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); // warm up TTS
+      setTimeout(() => speak('أهلاً بيك يا سعيد! أنا كابتن كالي. اسألني في أي حاجة، عن التمرين أو غيره.'), 400);
+      if (!rec) status('التعرف الصوتي غير مدعوم هنا، استخدم الكتابة');
+    };
+  } catch (e) {
+    $('#loadbar').innerHTML = '<div>تعذر تحميل الكابتن. تأكد من الإنترنت وأعد تحميل الصفحة.</div>';
+    console.error(e);
+  }
+}
+
+boot();
+
+// test hook (harmless in production)
+window.__talk = {
+  ask, speak,
+  visemes(text) {
+    if (!head) return 'nohead';
+    let t = head.animClock + 60;
+    text.split(/\s+/).filter(Boolean).forEach(w => { t = scheduleWord(w, t); });
+    return 'ok';
+  },
+  state() { return { busy, queue: head ? head.animQueue.length : -1, clock: head ? head.animClock : -1 }; }
+};
