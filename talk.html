@@ -67,6 +67,7 @@ header a,header button{color:var(--mut);background:var(--card2);border:0;border-
         <h2 style="margin-top:0">إعداد مفتاح Gemini (مجاني)</h2>
         <p class="muted">المحادثة تحتاج مفتاح Gemini المجاني الخاص بك. يُحفظ على جوالك فقط ولا يُرسل لأي مكان غير Google.</p>
         <p class="muted">أسهل طريقة: إنستينكت بعت لك <b>لينك المفتاح</b> في واتساب.<br>١) افتح اللينك واضغط نسخ (Copy)<br>٢) ارجع هنا واضغط «لصق وفحص تلقائي» تحت — خلاص!<br><span style="opacity:.75">لو اللينك مش معاك: افتح <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a>، سجّل دخولك، انسخ مفتاحك من القائمة والصقه هنا.</span></p>
+        <p class="muted" style="margin-top:10px">لو ظهرت رسالة قديمة أو غريبة: <a href="#" id="hardReset" style="color:var(--acc)">اضغط هنا لتحديث التطبيق</a> (بيمسح الكاش ويعيد التحميل)، أو اسحب الصفحة لتحت مرتين.</p>
         <input id="keyInp2" type="password" placeholder="الصق المفتاح هنا">
         <button id="keyPaste2" style="background:var(--card2);border:1px solid var(--acc);color:var(--acc)">📋 لصق وفحص تلقائي</button>
         <button id="keySave2">حفظ وابدأ</button>
@@ -82,6 +83,10 @@ header a,header button{color:var(--mut);background:var(--card2);border:0;border-
   </div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186/build/three.module.js/+esm","three/examples/":"https://cdn.jsdelivr.net/npm/three@0.186/examples/","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186/examples/jsm/"}}</script>
-<script type="module" src="talk.js?v=5"></script>
+<script>
+document.addEventListener('click',async e=>{if(e.target&&e.target.id==='hardReset'){e.preventDefault();try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister();const ks=await caches.keys();for(const k of ks)await caches.delete(k);}catch(x){}location.href=location.pathname+'?r='+Date.now()+'#setup';}});
+if('serviceWorker' in navigator){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!window.__swr){window.__swr=1;location.reload();}});}</script>
+<script type="module" src="talk.js?v=6"></script>
+<div id="vtag" style="position:fixed;bottom:4px;left:6px;font-size:10px;opacity:.45;z-index:50;direction:ltr">v9</div>
 </body>
 </html>

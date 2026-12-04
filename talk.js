@@ -276,21 +276,21 @@ async function boot() {
   const saveKey = async (inp) => {
     const raw = $(inp).value || '';
     const m = raw.match(/[A-Za-z0-9][A-Za-z0-9_.\-]{19,}/);
-    if (!m) { status('الصق المفتاح كاملاً من اللينك أو من AI Studio'); return; }
+    if (!m) { status('الصق المفتاح كاملاً من اللينك أو من AI Studio [v9]'); return; }
     const k = m[0];
     status('بأكد المفتاح...');
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k));
       if (!r.ok) {
         let d = ''; try { const eb = await r.json(); d = (eb && eb.error && eb.error.message) || ''; } catch (e) {}
-        status('المفتاح مش شغال (' + r.status + '). انسخه تاني بالكامل.');
+        status('المفتاح مش شغال (' + r.status + ')' + (d ? ': ' + d.slice(0, 120) : '. انسخه تاني بالكامل.') + ' [v9]');
         return;
       }
-    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني.'); return; }
+    } catch (e) { status('مفيش إنترنت أو Google مش متاحة دلوقتي. جرب تاني. [v9]'); return; }
     store.set('geminiKey', k);
     $(inp).value = '';
     $('#setup').style.display = 'none';
-    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن');
+    status('تمام، المفتاح شغال ✅ جرب تسأل الكابتن [v9]');
     setTimeout(() => status(''), 4000);
   };
   $('#keySave').onclick = () => saveKey('#keyInp');
