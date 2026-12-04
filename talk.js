@@ -50,6 +50,14 @@ function fillVoiceSel() {
   });
 }
 
+// ---------- gaze helper ----------
+// TalkingHead's lookAtCamera pitches the head down with this model/camera,
+// so we aim a bit above screen center: upright, confident eye contact.
+function lookUser(ms) {
+  if (!head) return;
+  try { head.lookAt(window.innerWidth / 2, window.innerHeight * 0.30, ms); } catch (e) {}
+}
+
 // ---------- lip-sync driver ----------
 // Pushes viseme animations into TalkingHead's animation queue, timed either
 // by SpeechSynthesis word-boundary events or by estimate.
@@ -78,7 +86,8 @@ function speak(text) {
   // lively delivery: eyes on the user + an occasional hand gesture
   const wcount = text.split(/\s+/).filter(Boolean).length;
   if (head) {
-    try { head.setMood('happy'); head.lookAtCamera(Math.min(9000, 1500 + wcount * 350)); } catch (e) {}
+    try { head.setMood('happy'); } catch (e) {}
+    lookUser(Math.min(9000, 1500 + wcount * 350));
     if (wcount >= 3 && Math.random() < 0.6) {
       const g = ['handup', 'side', 'index', 'thumbup'][(Math.random() * 4) | 0];
       try { head.playGesture(g, 1.8, Math.random() < 0.5, 500); } catch (e) {}
@@ -290,7 +299,7 @@ async function boot() {
   if (!store.get('geminiKey', null)) $('#setup').style.display = 'flex';
 
   // avatar
-  head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarMood: 'happy', avatarIdleEyeContact: 0.9, avatarIdleHeadMove: 0.5 });
+  head = new TalkingHead($('#avatar'), { cameraView: 'upper', lipsyncModules: ['ar'], lipsyncLang: 'ar', avatarMood: 'happy', avatarIdleEyeContact: 0.9, avatarSpeakingEyeContact: 0.9, avatarIdleHeadMove: 0.5 });
   try {
     await head.showAvatar({ url: './coach3d.glb', body: 'M', avatarMood: 'happy' }, (ev) => {
       if (ev && ev.lengthComputable) {
@@ -299,7 +308,7 @@ async function boot() {
       }
     });
     $('#loadbar').style.display = 'none';
-    try { head.lookAtCamera(3000); } catch (e) {}
+    lookUser(6000);
     $('#startov').style.display = 'flex';
     $('#bStart').onclick = () => {
       $('#startov').style.display = 'none';
@@ -319,6 +328,7 @@ boot();
 // test hook (harmless in production)
 window.__talk = {
   ask, speak,
+  headObj: () => head,
   visemes(text) {
     if (!head) return 'nohead';
     let t = head.animClock + 60;
